@@ -1,0 +1,8 @@
+{
+  "name": "scim-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SCIM 2.0 user validator, HR-to-SCIM mapper and PatchOp builder",
+  "scripts": { "test": "node --test" },
+  "license": "MIT"
+}

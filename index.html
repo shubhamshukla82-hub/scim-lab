@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SCIM Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Source+Serif+4:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <span class="tab">SCIM Lab</span>
+  <h1>Provisioning payloads that identity providers accept</h1>
+  <p>Validate SCIM 2.0 users, map HR records into SCIM, and build PATCH requests from a before and after. Everything runs in your browser.</p>
+</header>
+<nav class="nav"><a href="#validate">Validate</a><a href="#map">Map from HR</a><a href="#patch">Build a PATCH</a></nav>
+<main>
+  <section id="validate" class="full">
+    <h2>Validate a SCIM user <small>RFC 7643 core and enterprise schemas</small></h2>
+    <div class="row" style="margin-top:0"><button id="vgood" class="alt">Load valid example</button><button id="vbad" class="alt">Load broken example</button></div>
+    <div class="g2" style="margin-top:8px">
+      <div><label for="vin">User resource (JSON)</label><textarea id="vin" spellcheck="false"></textarea></div>
+      <div aria-live="polite"><div id="vsum" class="big" style="margin-top:28px">…</div><ul id="vres" class="res"></ul></div>
+    </div>
+  </section>
+  <section id="map" class="full">
+    <h2>Map an HR record into SCIM</h2>
+    <div class="g2">
+      <div><label for="rec">HR system record (JSON)</label><textarea id="rec" spellcheck="false"></textarea>
+      <label for="mapping">Field mapping (JSON)</label><textarea id="mapping" spellcheck="false"></textarea>
+      <p class="mut">Targets: userName, externalId, active, displayName, title, name.givenName, name.familyName, emails.work, phoneNumbers.mobile, enterprise.department, enterprise.employeeNumber, enterprise.costCenter, enterprise.manager. Transforms: lower, trim, string, activeFromStatus.</p></div>
+      <div><label for="mout">SCIM user</label><pre id="mout"></pre><ul id="mres" class="res"></ul><div class="row"><button id="mcopy" class="alt">Copy SCIM user</button><span id="mcopied" class="mut"></span></div></div>
+    </div>
+  </section>
+  <section id="patch" class="full">
+    <h2>Build a PATCH from before and after <small>RFC 7644 PatchOp</small></h2>
+    <div class="g2">
+      <div><label for="before">Before (JSON)</label><textarea id="before" spellcheck="false"></textarea></div>
+      <div><label for="after">After (JSON)</label><textarea id="after" spellcheck="false"></textarea></div>
+      <div class="full"><label for="pout">PATCH /Users/{id}</label><pre id="pout"></pre><div class="row"><button id="pcopy" class="alt">Copy PATCH body</button><span id="pcopied" class="mut"></span></div></div>
+    </div>
+  </section>
+</main>
+<footer>Runs entirely in your browser. Example people and addresses are made up and use example.com.</footer>
+<script src="core.js"></script>
+<script>
+{
+const S = ScimLab, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const J = o => JSON.stringify(o, null, 2);
+const good = { schemas: [S.CORE, S.ENT], userName: 'asha.rao@example.com', externalId: 'E-1001', active: true, name: { givenName: 'Asha', familyName: 'Rao' }, title: 'Finance Analyst', emails: [{ value: 'asha.rao@example.com', type: 'work', primary: true }], [S.ENT]: { employeeNumber: '1001', department: 'Finance', manager: { value: 'E-0900' } } };
+const bad = { schemas: [S.CORE], id: 'abc', userName: '', active: 'true', emails: [{ value: 'asha.rao@example', primary: true }, { value: 'asha@example.com', primary: true }], [S.ENT]: { department: 'Finance' } };
+const rec = { emp_id: 'E-2044', work_email: 'Dev.Kumar@Example.com', first_name: 'Dev', last_name: 'Kumar', job_title: 'Platform Engineer', status: 'Active', department: 'Engineering', manager_id: 'E-1500', cost_center: 'CC-410' };
+const mapping = { userName: { from: 'work_email', transform: 'lower' }, externalId: 'emp_id', 'name.givenName': 'first_name', 'name.familyName': 'last_name', title: 'job_title', 'emails.work': 'work_email', active: { from: 'status', transform: 'activeFromStatus' }, 'enterprise.department': 'department', 'enterprise.costCenter': 'cost_center', 'enterprise.manager': 'manager_id' };
+const after = JSON.parse(J(good)); after.title = 'Senior Finance Analyst'; after[S.ENT].department = 'FP&A'; after.active = false; delete after.externalId;
+
+function parse(id) { try { return { v: JSON.parse($(id).value) }; } catch (e) { return { e: 'Not valid JSON: ' + e.message }; } }
+function list(el, r) {
+  el.innerHTML = r.errors.map(x => '<li class="e"><strong>' + esc(x.path) + '</strong>: ' + esc(x.msg) + '</li>').join('') +
+    r.warnings.map(x => '<li class="w"><strong>' + esc(x.path) + '</strong>: ' + esc(x.msg) + '</li>').join('');
+}
+function validate() {
+  const p = parse('vin'), sum = $('vsum');
+  if (p.e) { sum.textContent = 'Not JSON'; sum.className = 'big deny'; $('vres').innerHTML = '<li class="e">' + esc(p.e) + '</li>'; return; }
+  const r = S.validateUser(p.v);
+  sum.textContent = r.errors.length ? r.errors.length + (r.errors.length === 1 ? ' error' : ' errors') : 'Valid';
+  sum.className = 'big ' + (r.errors.length ? 'deny' : 'allow');
+  list($('vres'), r);
+}
+function map() {
+  const a = parse('rec'), b = parse('mapping');
+  if (a.e || b.e) { $('mout').textContent = a.e || b.e; $('mres').innerHTML = ''; return; }
+  try { const u = S.mapRecord(a.v, b.v); $('mout').textContent = J(u); list($('mres'), S.validateUser(u)); }
+  catch (e) { $('mout').textContent = e.message; $('mres').innerHTML = ''; }
+}
+function patch() {
+  const a = parse('before'), b = parse('after');
+  $('pout').textContent = a.e || b.e || J(S.diffToPatch(a.v, b.v));
+}
+function copy(src, note) {
+  navigator.clipboard.writeText($(src).textContent).then(() => { $(note).textContent = 'Copied'; }, () => { $(note).textContent = 'Copy is blocked here; select the text instead'; });
+}
+const deb = f => { let t; return () => { clearTimeout(t); t = setTimeout(f, 300); }; };
+$('vin').value = J(good); $('rec').value = J(rec); $('mapping').value = J(mapping); $('before').value = J(good); $('after').value = J(after);
+$('vgood').addEventListener('click', () => { $('vin').value = J(good); validate(); });
+$('vbad').addEventListener('click', () => { $('vin').value = J(bad); validate(); });
+$('vin').addEventListener('input', deb(validate));
+['rec', 'mapping'].forEach(i => $(i).addEventListener('input', deb(map)));
+['before', 'after'].forEach(i => $(i).addEventListener('input', deb(patch)));
+$('mcopy').addEventListener('click', () => copy('mout', 'mcopied'));
+$('pcopy').addEventListener('click', () => copy('pout', 'pcopied'));
+validate(); map(); patch();
+}
+</script>
+</body>
+</html>
